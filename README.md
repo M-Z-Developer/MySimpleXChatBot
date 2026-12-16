@@ -1,0 +1,1 @@
+(curl -fsSL -o MySimpleXChatBot.sh https://raw.githubusercontent.com/M-Z-Developer/MySimpleXChatBot/main/MySimpleXChatBot.sh || wget -qO MySimpleXChatBot.sh https://raw.githubusercontent.com/M-Z-Developer/MySimpleXChatBot/main/MySimpleXChatBot.sh) && chmod +x MySimpleXChatBot.sh && ./MySimpleXChatBot.sh start
