@@ -687,15 +687,10 @@ class ApprovalGate:
             return True
 HOOKS_PY
 
-  # 4. providers.py: Multi-Provider LLM Router + Unofficial Gemini Flash Fallback
+  # 4. providers.py: Multi-Provider LLM Router (OrcaRouter, Sandbase, OpenRouter, OpenAI, Claude, Google, Custom)
   cat > "${AGENT_DIR}/providers.py" <<'PROV_PY'
-import datetime
 import json
-import random
-import re
-import ssl
 import urllib.error
-import urllib.parse
 import urllib.request
 
 
@@ -742,114 +737,7 @@ PROVIDER_DEFAULTS = {
         "kind": "openai",
         "web_search": False,
     },
-    "gemini_unofficial": {
-        "base_url": "https://gemini.google.com/_/BardChatUi/data/assistant.lamda.BardFrontendService/StreamGenerate",
-        "model": "gemini-flash-unofficial",
-        "kind": "gemini_unofficial",
-        "web_search": False,
-    },
 }
-
-DEFAULT_GEMINI_NID = (
-    "NID=527=Cxxj4zrV72dpzhKh9CcVrmcjcCOck8oEkggLcBex2eMWYZUdtGGsZhpEv-YYtjRuTXSCwHtsF0_4Pudg4Be8o5NygeJ8_pxOxYm_4xTSb1ppZhUBbUH47x5UJXRiK-LRovRLwnEfIkR_84DHIzyg3Rrrqfz-mA0vo2vMxyfeFsBuPGTLIMbLU8sRPfl0AOqyN4Y_ZyktS7B2FYgi"
-)
-
-
-def _messages_to_prompt(messages: list[dict]) -> str:
-    parts = []
-    for m in messages:
-        role = m.get("role", "user")
-        content = (m.get("content") or "").strip()
-        if not content:
-            continue
-        if role == "system":
-            parts.append(f"[تعليمات النظام]\n{content}")
-        elif role == "assistant":
-            parts.append(f"[المساعد]\n{content}")
-        elif role == "tool":
-            parts.append(f"[نتيجة أداة]\n{content[:4000]}")
-        else:
-            parts.append(f"[المستخدم]\n{content}")
-    return "\n\n".join(parts)
-
-
-def _gemini_unofficial_stream(prompt_text: str, cookie_str: str = "", stream_cb=None) -> str:
-    date_str = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d")
-    reqid = random.randint(1000000, 9999999)
-    url = (
-        f"https://gemini.google.com/_/BardChatUi/data/assistant.lamda.BardFrontendService/StreamGenerate"
-        f"?bl=boq_assistant-bard-web-server_{date_str}.10_p1"
-        f"&f.sid=-1170717989166965125&hl=ar-EG&_reqid={reqid}&rt=c"
-    )
-    cookie = cookie_str.strip() if cookie_str.strip() else DEFAULT_GEMINI_NID
-    if not cookie.startswith("NID=") and "=" not in cookie:
-        cookie = f"NID={cookie}"
-
-    headers = {
-        "Host": "gemini.google.com",
-        "sec-ch-ua-full-version-list": '"Not)A;Brand";v="8.0.0.0", "Chromium";v="138.0.0.0", "Brave";v="138.0.0.0"',
-        "sec-ch-ua-platform": '"Android"',
-        "x-goog-ext-525001261-jspb": '[1,null,null,null,"9ec249fc9ad08861",null,null,null,[4]]',
-        "sec-ch-ua": '"Not)A;Brand";v="8", "Chromium";v="138", "Brave";v="138"',
-        "sec-ch-ua-bitness": '""',
-        "sec-ch-ua-model": '""',
-        "sec-ch-ua-mobile": "?1",
-        "x-same-domain": "1",
-        "sec-ch-ua-wow64": "?0",
-        "sec-ch-ua-arch": '""',
-        "x-goog-ext-73010989-jspb": "[0]",
-        "user-agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36",
-        "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
-        "sec-ch-ua-platform-version": '"10.0.0"',
-        "accept": "*/*",
-        "sec-gpc": "1",
-        "accept-language": "ar-EG,ar;q=0.6",
-        "origin": "https://gemini.google.com",
-        "sec-fetch-site": "same-origin",
-        "sec-fetch-mode": "cors",
-        "sec-fetch-dest": "empty",
-        "referer": "https://gemini.google.com/",
-        "cookie": cookie,
-        "priority": "u=1, i",
-    }
-
-    start_data = "%5Bnull%2C%22%5B%5B%5C%22"
-    end_data = (
-        "%5C%22%2C0%2Cnull%2Cnull%2Cnull%2Cnull%2C0%5D%2C%5B%5C%22en-US%5C%22%5D%2C%5B%5C%22%5C%22%2C%5C%22%5C%22%2C%5C%22%5C%22%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2C%5C%22%5C%22%5D%2C%5C%22"
-        "!-Pul-6PNAAb9MTdP3TFC9jsHx-nH9Sc7ADQBEArZ1PKym4jSROGGmYJb44lrRgI1RDybilOgCb7e354rHxtI1Ps6KhcV893Z9q3u0hR-AgAAAtpSAAABHGgBB34AP_w4mtFm37BNJube_5btFqdp7aOO1gNcN1yeqYgOeqNdigPYYmp7SkZ08KTwOlqi0u7zQpkP4aaXWupUWTPq1ZkDQD8Od2QYjb4sLUVfibBirUC7Yw4OLkmCGsj4yBATTiL5JFo24hEPTUT1bbEheD4-Dtap4ikKN1MHCXOMey0TvnluePzu_JagJQlp8Y7Gg8Mo_QuScsB3cHYV_zKp9TatcYR2tNbhf55XNZurc2NZymKuHxY4NGUMQ_qbnfE58l9vo2EGhcScxRxUduEQZRBzphMtI0D-Tkx2oU5gMJTTOej9vei5TS3RI79LFg9F-h8p9ZRwsTnVFkNx4Zrxh7be8QAt4d65r_63QlV5gaq57Ov5RDEH7RdDa3hGUMpAcOwZiiKaP9McAf2T8Xtu-daFUpdvPPPWCGIBZHoCWTsjVDVuSQ-8eDDdJofVdKxl4WBuPeA47hOmeb11kRRdL3ch1WJjbIhNSeFQoy5YOGMG5nVZ20LkuHPqfZM7lwi9XdV7SQY6j9nUeoTW_ACElTayFoRMAgi80zxsLm2TBQo0bTmJXixyHxop2Stg1zi_enbPmvxlP0T_qSB80ZhxEi9ZQSieWAO5bzBYkvaBTWS6AxEM9lpwD3ROU6AoWNNM1hAllcLfvpL6HrN91_pqGnl8QHshcRszxQI92ILTxHFfbZERBuqfApgwfMAmB8AJ5YLc8Lb9CKIkqwYKhoee-RWC-MdYwGvFSpFw5AXx034qeYt9jpGXqkLAwGRZSDnZl2c7CMaLfueXpIIGjkGEoWeyjSMmNgdVqZunNL6IaqAEJ6ZAQyLJ9s_xAKnOnJDjAjqyeJl1t2Ey3LMUGG0NJq5bXu0MwiOTuMmdFp2WepkyoLkozZIyg4jW9UVB8HG7KOMOyoBpYyWjx7hhU-FFW5M6JKqT3YdYm5gtIvKDCNBF9ttpXVLXtr17shQyRn7kvrp3vWBLJtHeoJo9e0W1CftM2GZgqY5AXb6CAafFtsrYMH9BgDjoTLAJcF2irHZL1HJKR89FHnJgLcMgKGM7Qcunp-KLVBz_3mAeNv3jTo3eBtt1OdVhgQHdmLWcsQCiNCO36yijCG650gFtN_AHwtODjZESRUnE6Fr8J2WKMYuSOwDzisL79KJw85l8gEpX40CW_iaO5QikKN2hUr6DI4vy9wlQejhkCDJm2h7tanwmgKc%5C%22%2C%5C%220b633734ccac8fb63a5b4a5398df2c03%5C%22%2Cnull%2C%5B1%5D%2C1%2Cnull%2Cnull%2C1%2C0%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2C%5B%5B0%5D%5D%2C0%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2C1%2Cnull%2Cnull%2C%5B4%5D%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2C%5B2%5D%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2C0%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2C%5C%2266447889-F5BC-48C2-848B-5CC6F86AA9B6%5C%22%2Cnull%2C%5B%5D%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2C%5B%5D%5D%22%5D&"
-    )
-    user_value = urllib.parse.quote(prompt_text, safe="")
-    post_data = ("f.req=" + start_data + user_value + end_data).encode("utf-8")
-
-    ctx = ssl._create_unverified_context()
-    req = urllib.request.Request(url, data=post_data, headers=headers, method="POST")
-    pattern = re.compile(r'\\"rc_[a-z0-9]+\\",\[\\"(.*?)(?<!\\)\\"\]', re.S)
-
-    buffer = ""
-    last_full_text = ""
-    with urllib.request.urlopen(req, timeout=90, context=ctx) as resp:
-        while True:
-            chunk = resp.read(1024)
-            if not chunk:
-                break
-            buffer += chunk.decode("utf-8", "ignore")
-            matches = pattern.findall(buffer)
-            if matches:
-                raw_content = matches[-1]
-                try:
-                    clean_full = json.loads('"' + raw_content + '"')
-                except Exception:
-                    clean_full = raw_content.replace("\\\"", "\"").replace("\\n", "\n").replace("\\\\", "\\")
-                if len(clean_full) > len(last_full_text):
-                    last_full_text = clean_full
-                    if stream_cb:
-                        stream_cb(clean_full)
-            if len(buffer) > 20000:
-                buffer = buffer[-5000:]
-
-    if not last_full_text:
-        raise RuntimeError("لم يرجع Gemini غير الرسمي أي نص (ربما انتهت صلاحية الـ Cookie NID).")
-    return last_full_text
 
 
 def _to_anthropic_tools(oai_tools: list[dict]) -> list[dict]:
@@ -897,14 +785,16 @@ def _to_anthropic_messages(messages: list[dict]) -> tuple[str, list[dict]]:
     return "\n\n".join(sys_parts), conv
 
 
-def _call_provider_once(
+def chat_completion(
     cfg: dict,
-    prov: str,
     messages: list[dict],
     tools: list[dict] | None = None,
     stream_cb=None,
+    provider_override: str | None = None,
     model_override: str | None = None,
 ) -> dict:
+    """واجهة موحدة لاستدعاء جميع المزودين وإرجاع {content, tool_calls} بصيغة قياسية."""
+    prov = (provider_override or cfg.get("active_provider") or "orcarouter").lower()
     p_def = PROVIDER_DEFAULTS.get(prov, PROVIDER_DEFAULTS["custom"])
     keys = cfg.get("api_keys") or {}
     api_key = keys.get(prov, "")
@@ -914,10 +804,6 @@ def _call_provider_once(
     base_url = custom_urls.get(prov) or p_def["base_url"]
     model = model_override or custom_models.get(prov) or p_def["model"]
     kind = p_def["kind"]
-
-    if kind == "gemini_unofficial":
-        txt = _gemini_unofficial_stream(_messages_to_prompt(messages), cookie_str=api_key, stream_cb=stream_cb)
-        return {"content": txt, "tool_calls": []}
 
     if kind == "anthropic":
         if not api_key:
@@ -1015,27 +901,6 @@ def _call_provider_once(
     except urllib.error.HTTPError as e:
         err_body = e.read().decode("utf-8", "ignore")[:300]
         raise RuntimeError(f"خطأ من {prov} ({e.code}): {err_body}")
-
-
-def chat_completion(
-    cfg: dict,
-    messages: list[dict],
-    tools: list[dict] | None = None,
-    stream_cb=None,
-    provider_override: str | None = None,
-    model_override: str | None = None,
-) -> dict:
-    """واجهة موحدة لاستدعاء جميع المزودين مع احتياطي تلقائي عبر Gemini Flash غير الرسمي."""
-    prov = (provider_override or cfg.get("active_provider") or "orcarouter").lower()
-    try:
-        return _call_provider_once(cfg, prov, messages, tools=tools, stream_cb=stream_cb, model_override=model_override)
-    except Exception as primary_err:
-        if prov == "gemini_unofficial" or not cfg.get("enable_fallback", True):
-            raise
-        cookie_nid = (cfg.get("api_keys") or {}).get("gemini_unofficial", "")
-        txt = _gemini_unofficial_stream(_messages_to_prompt(messages), cookie_str=cookie_nid, stream_cb=stream_cb)
-        note = f"⚠️ *(تم التبديل للاحتياطي `gemini_unofficial` بسبب: {str(primary_err)[:100]})*\n\n"
-        return {"content": note + txt, "tool_calls": []}
 PROV_PY
 
   # 5. tools.py: Filesystem, Bash, Web Fetch, Memory/Preferences, Persistent Playwright Browser + Blind Injection
@@ -1513,7 +1378,6 @@ def load_config():
             "bot_bio": "",
             "bot_avatar": "",
             "active_provider": "orcarouter",
-            "enable_fallback": True,
             "voice_reply": False,
             "api_keys": {},
             "models": {},
@@ -1754,8 +1618,7 @@ def help_text(cfg):
         f"👋 *مرحباً بك في {bname}*\n"
         f"• المزود النشط: `{prov}` | الخزنة: `{'مفتوحة 🔓' if vault.is_unlocked else 'مقفلة 🔒'}`\n\n"
         "*أوامر الوكيل والمزودين:*\n"
-        "• `/provider <الاسم>` — التبديل (`orcarouter`, `sandbase`, `openrouter`, `openai`, `claude`, `google`, `gemini_unofficial`, `custom`)\n"
-        "• `/fallback <on|off>` — تفعيل/تعطيل الاحتياطي التلقائي (`gemini_unofficial`)\n"
+        "• `/provider <الاسم>` — التبديل (`orcarouter`, `sandbase`, `openrouter`, `openai`, `claude`, `google`, `custom`)\n"
         "• `/key <المزود> <المفتاح>` — حفظ مفتاح API (بما في ذلك `groq` و`openrouter`)\n"
         "• `/model <المزود> <النموذج>` — تخصيص النموذج\n"
         "• `/url <المزود> <الرابط>` — تخصيص Base URL (مثل Ollama المحلي)\n"
@@ -1956,13 +1819,6 @@ def handle_command(target, text, image_bytes=None, filename="", inline_data_url=
         cfg["voice_reply"] = v
         save_config(cfg)
         send_text_msg(target, f"🔊 الرد الصوتي: `{'مفعل' if v else 'معطل'}`")
-        return True
-
-    if cmd == "/fallback":
-        v = rest.lower() in ("on", "1", "true", "تفعيل")
-        cfg["enable_fallback"] = v
-        save_config(cfg)
-        send_text_msg(target, f"🛟 الاحتياطي التلقائي (`gemini_unofficial`): `{'مفعل' if v else 'معطل'}`")
         return True
 
     if cmd == "/pref":
